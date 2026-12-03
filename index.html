@@ -353,6 +353,8 @@
   .chip:hover{border-color:var(--teal);}
   .tools-msg{font-size:12px; color:var(--ink-soft); flex-basis:100%;}
   .flip-row{margin:0 0 10px; display:flex; justify-content:center;}
+  .wkbar{display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; padding:8px 10px; border-radius:10px; background:var(--surface-2); font-size:12.5px; color:var(--ink);}
+  .wkbar b{color:var(--teal-deep);}
   .wk-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0 6px;}
   .wk-title{font-size:17px; font-weight:700; color:var(--teal-deep); text-align:center; flex:1;}
   .wk-sub{font-size:12.5px; color:var(--ink-soft); text-align:center; margin-bottom:10px;}
@@ -446,6 +448,7 @@
   </main>
 
   <main id="studyView">
+    <div class="wkbar" id="weekBar" hidden><span id="weekBarText"></span><button class="chip" id="weekBarBack" type="button">Back to week</button></div>
     <div class="card">
       <div class="card-top">
         <span class="qnum" id="qnum">Q. 1</span>
@@ -1181,6 +1184,8 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
     members: [],
     activeCat: "theology",
     weekSel: 1,
+    weekQueue: null,
+    weekQueueWk: 0,
     flip: loadFlipPref(),
     quizQueue: null,
     quizMode: false
@@ -1229,6 +1234,9 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
     voiceSelect: document.getElementById("voiceSelect"),
     tabGroup: document.getElementById("tabGroup"),
     tabWeek: document.getElementById("tabWeek"),
+    weekBar: document.getElementById("weekBar"),
+    weekBarText: document.getElementById("weekBarText"),
+    weekBarBack: document.getElementById("weekBarBack"),
     weekView: document.getElementById("weekView"),
     toolsRow: document.getElementById("toolsRow"),
     toolsMsg: document.getElementById("toolsMsg"),
@@ -1504,6 +1512,7 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
       el.prevBtn.disabled = ci <= 0;
       el.nextBtn.disabled = ci >= QNUMS.length - 1;
     }
+    renderWeekBar();
   }
 
   function renderOverview(){
@@ -1527,6 +1536,7 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
     el.overviewGroups.innerHTML = html;
     Array.prototype.forEach.call(el.overviewGroups.querySelectorAll(".tile"), function(t){
       t.addEventListener("click", function(){
+        state.weekQueue = null;
         state.current = parseInt(t.getAttribute("data-n"),10);
         resetBlockState();
         saveProgress();
@@ -1582,6 +1592,7 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
   };
 
   function selectCat(cat){
+    state.weekQueue = null;
     state.activeCat = cat;
     el.catTheology.classList.toggle("active", cat==="theology");
     el.catBible.classList.toggle("active", cat==="bible");
@@ -1672,6 +1683,22 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
   }
 
   function goToOffset(delta){
+    if(state.weekQueue && state.view === "study"){
+      var qi = state.weekQueue.indexOf(state.current);
+      if(qi !== -1){
+        var ni = qi + delta;
+        if(ni < 0) return;
+        if(ni >= state.weekQueue.length){
+          state.weekSel = state.weekQueueWk || state.weekSel;
+          state.weekQueue = null;
+          switchView("week");
+          return;
+        }
+        goWeekCard(state.weekQueue[ni]);
+        return;
+      }
+      state.weekQueue = null;
+    }
     var idx = qIndex(state.current);
     if(idx === -1) idx = 0;
     var newIdx = Math.min(Math.max(idx + delta, 0), QNUMS.length - 1);
@@ -1694,6 +1721,7 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
   });
 
   el.skipBtn.addEventListener("click", function(){
+    if(state.weekQueue && state.view === "study"){ goToOffset(1); return; }
     var idx = qIndex(state.current);
     if(idx === -1) idx = 0;
     goTo(QNUMS[(idx + 1) % QNUMS.length]);
@@ -1896,10 +1924,48 @@ var PHOTOS = {1:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQD
     el.weekView.innerHTML = html;
   }
 
-  function jumpToCard(n){
+  function goWeekCard(n){
+    var q = state.weekQueue, wk = state.weekQueueWk;
     var cd = card(n);
     if(!cd) return;
     if(state.activeCat !== cd.cat) selectCat(cd.cat);
+    state.weekQueue = q;
+    state.weekQueueWk = wk;
+    state.current = n;
+    resetBlockState();
+    saveProgress();
+    renderCard();
+  }
+
+  function renderWeekBar(){
+    if(!el.weekBar) return;
+    var q = state.weekQueue;
+    var i = q ? q.indexOf(state.current) : -1;
+    if(!q || i === -1 || state.view !== "study"){
+      if(q && i === -1) state.weekQueue = null;
+      el.weekBar.hidden = true;
+      return;
+    }
+    el.weekBar.hidden = false;
+    el.weekBarText.innerHTML = '<b>Week ' + state.weekQueueWk + '</b> \u00b7 card ' + (i+1) + ' of ' + q.length
+      + (i === q.length - 1 ? ' \u00b7 Next returns to the week' : '');
+    el.prevBtn.disabled = i <= 0;
+    el.nextBtn.disabled = false;
+  }
+  el.weekBarBack.addEventListener("click", function(){
+    state.weekSel = state.weekQueueWk || state.weekSel;
+    state.weekQueue = null;
+    switchView("week");
+  });
+
+  function jumpToCard(n){
+    var cd = card(n);
+    if(!cd) return;
+    var wkNum = state.weekSel;
+    var queue = WEEKS[wkNum-1].c.slice();
+    if(state.activeCat !== cd.cat) selectCat(cd.cat);
+    state.weekQueue = queue.indexOf(n) !== -1 ? queue : null;
+    state.weekQueueWk = wkNum;
     state.current = n;
     resetBlockState();
     saveProgress();
